@@ -1,5 +1,6 @@
 import { StudentScore } from '../types';
 import { classifyScore, DEFAULT_THRESHOLDS } from '../utils/scoreClassifier';
+import { buildCompositeScoreId } from '../utils/scoreId';
 
 interface RawStudentInput {
   tt: number;
@@ -176,11 +177,13 @@ export function getSampleStudents(targetYear = '2025-2026'): StudentScore[] {
       }
 
       const rank = classifyScore(finalScore, DEFAULT_THRESHOLDS);
-      const compositeId = `${cfg.academicYear}_${cfg.semester}_${cfg.period}_${s.monHoc}_${s.lop}_${s.soBD}`
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .replace(/[^a-zA-Z0-9_-]/g, '_')
-        .toLowerCase();
+      const compositeId = buildCompositeScoreId(
+        s.soBD,
+        s.monHoc,
+        cfg.academicYear,
+        cfg.semester,
+        cfg.period
+      );
 
       allGenerated.push({
         id: compositeId,

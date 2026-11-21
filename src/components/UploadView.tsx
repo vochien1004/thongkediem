@@ -39,6 +39,7 @@ import {
   buildCompositeScoreId,
 } from '../firebaseService';
 import { saveLatestUploadedFilter } from '../utils/periodDetection';
+import { getStudentCanonicalKey, normalizeAcademicYear } from '../utils/scoreId';
 import { DeleteAllConfirmModal } from './DeleteAllConfirmModal';
 
 interface UploadViewProps {
@@ -72,7 +73,11 @@ export const UploadView: React.FC<UploadViewProps> = ({
 
   // Đợt điểm mục tiêu khi import file Excel
   const [uploadYear, setUploadYear] = useState<string>(() =>
-    globalFilter && globalFilter.academicYear !== 'ALL' ? globalFilter.academicYear : (config.academicYear || '2025-2026')
+    normalizeAcademicYear(
+      globalFilter && globalFilter.academicYear !== 'ALL'
+        ? globalFilter.academicYear
+        : (config.academicYear || '2025-2026')
+    )
   );
   const [uploadSemester, setUploadSemester] = useState<'KS' | 'HK1' | 'HK2'>(() =>
     globalFilter && (globalFilter.semester === 'KS' || globalFilter.period === 'KS')
@@ -94,7 +99,7 @@ export const UploadView: React.FC<UploadViewProps> = ({
   // Đồng bộ với globalFilter nếu bên ngoài thay đổi
   useEffect(() => {
     if (globalFilter?.academicYear && globalFilter.academicYear !== 'ALL') {
-      setUploadYear(globalFilter.academicYear);
+      setUploadYear(normalizeAcademicYear(globalFilter.academicYear));
     }
     if (globalFilter?.semester && globalFilter.semester !== 'ALL') {
       setUploadSemester(globalFilter.semester as 'KS' | 'HK1' | 'HK2');
@@ -156,6 +161,9 @@ export const UploadView: React.FC<UploadViewProps> = ({
 
   // Xử lý đọc file Excel và đẩy lên Firestore
   const handleFileProcess = async (file: File, targetSheet = 'ALL') => {
+    if (isLoading || isSavingFirebase) {
+      return;
+    }
     if (!file.name.match(/\.(xlsx|xls|csv)$/i)) {
       setErrorMessage('Định dạng file không được hỗ trợ. Vui lòng chọn file Excel (.xlsx, .xls) hoặc CSV.');
       return;
@@ -198,17 +206,17 @@ export const UploadView: React.FC<UploadViewProps> = ({
               `Hạn mức ghi Cloud Firestore trong ngày đã đạt giới hạn. Vui lòng thử lại vào ngày mai hoặc nâng cấp tài nguyên cơ sở dữ liệu.`
             );
           } else {
-            // Cập nhật state học sinh trong bộ nhớ phiên làm việc
+            // Cập nhật state học sinh theo khóa chuẩn hóa duy nhất (chống trùng lặp với snapshot Firestore)
             setStudents((prev) => {
               const map = new Map<string, StudentScore>();
-              prev.forEach((s) => map.set(s.id, s));
-              result.data.forEach((s) => map.set(s.id, s));
+              prev.forEach((s) => map.set(getStudentCanonicalKey(s), s));
+              result.data.forEach((s) => map.set(getStudentCanonicalKey(s), s));
               return Array.from(map.values());
             });
 
             // Tự động chuyển bộ lọc toàn cục sang đợt vừa upload và lưu lại cho lần khởi động sau
             const uploadedFilter: GlobalFilterState = {
-              academicYear: uploadYear,
+              academicYear: normalizeAcademicYear(uploadYear),
               semester: uploadSemester,
               period: uploadPeriod,
             };
@@ -526,7 +534,10 @@ export const UploadView: React.FC<UploadViewProps> = ({
             <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
               <Calendar className="w-3.5 h-3.5 text-indigo-600" />
               <span>Chọn Đợt Điểm Cho File Excel Chuẩn Bị Tải Lên:</span>
-            
+            </span>
+            <span className="text-[11px] text-indigo-700 bg-indigo-50 px-2.5 py-0.5 rounded-full border border-indigo-200 font-medium">
+              Bộ khóa Merge: <strong>[Mã HS + Môn + {uploadYear} + {uploadSemester} + {uploadPeriod}]</strong> (Không lo trùng lặp)
+            </span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
@@ -650,6 +661,7 @@ export const UploadView: React.FC<UploadViewProps> = ({
             onChange={(e) => {
               if (e.target.files && e.target.files.length > 0) {
                 handleFileProcess(e.target.files[0], selectedSheetScope);
+                e.target.value = '';
               }
             }}
             accept=".xlsx,.xls,.csv"

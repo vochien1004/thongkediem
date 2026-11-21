@@ -1,6 +1,11 @@
 import * as XLSX from 'xlsx';
 import { ScoreThresholds, StudentScore } from '../types';
 import { classifyScore, DEFAULT_THRESHOLDS } from './scoreClassifier';
+import {
+  buildCompositeScoreId,
+  normalizeAcademicYear,
+  normalizeExamPeriodFields,
+} from './scoreId';
 
 export interface SheetParseSummary {
   sheetName: string;
@@ -97,9 +102,11 @@ function parseSingleSheet(
 ): { students: StudentScore[]; rawCount: number; cleanedCount: number; summary: SheetParseSummary } {
   // Lấy tên môn học từ chính tên Sheet (ví dụ: Sheet "Toán" => môn Toán, Sheet "Văn" => môn Văn...)
   const subjectName = sheetName.trim() || 'Toán';
-  const academicYear = options?.academicYear || '2025-2026';
-  const semester = options?.semester || 'HK1';
-  const period = options?.period || 'GKI';
+  const academicYear = normalizeAcademicYear(options?.academicYear || '2025-2026');
+  const { semester, period } = normalizeExamPeriodFields(
+    options?.semester || 'HK1',
+    options?.period || 'GKI'
+  );
 
   const rawRows: any[][] = XLSX.utils.sheet_to_json(sheet, {
     header: 1,
@@ -232,10 +239,9 @@ function parseSingleSheet(
     };
   }
 
-  const sheetStudents: StudentScore[] = [];
+  const sheetStudentsMap = new Map<string, StudentScore>();
   let cleanedCount = 0;
   const teachersSet = new Set<string>();
-  const validScores: number[] = [];
 
   for (let r = headerRowIndex + 1; r < rawRows.length; r++) {
     const row = rawRows[r];
@@ -271,7 +277,7 @@ function parseSingleSheet(
       continue;
     }
 
-    const globalIdx = startGlobalIndex + sheetStudents.length + 1;
+    const globalIdx = startGlobalIndex + sheetStudentsMap.size + 1;
     const studentIdFinal = studentIdRaw || `HS${String(globalIdx).padStart(4, '0')}`;
     const fullNameFinal = fullNameRaw || `Học sinh ${studentIdFinal}`;
     const classFinal = classRaw || '10B1';
@@ -290,21 +296,20 @@ function parseSingleSheet(
     if (teacherNameFinal && teacherNameFinal !== 'Chưa phân công') {
       teachersSet.add(teacherNameFinal);
     }
-    if (scoreRaw !== null) {
-      validScores.push(scoreRaw);
-    }
 
     // Phân loại xếp loại
     const rank = classifyScore(scoreRaw, thresholds);
 
-    // Tạo ID kết hợp (Composite Key) chuẩn [studentId + subject + academicYear + semester + period]
-    const safeId = `${academicYear}_${semester}_${period}_${subjectName}_${studentIdFinal}`
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .replace(/[^a-zA-Z0-9_-]/g, '_')
-      .toLowerCase();
+    // Tạo ID kết hợp đồng bộ 100% với Firestore [academicYear + semester + period + subject + studentId]
+    const safeId = buildCompositeScoreId(
+      studentIdFinal,
+      subjectName,
+      academicYear,
+      semester,
+      period
+    );
 
-    sheetStudents.push({
+    sheetStudentsMap.set(safeId, {
       id: safeId,
       subject: subjectName,
       studentId: studentIdFinal,
@@ -339,6 +344,11 @@ function parseSingleSheet(
       ghiChu: '',
     });
   }
+
+  const sheetStudents = Array.from(sheetStudentsMap.values());
+  const validScores = sheetStudents
+    .map((s) => s.score)
+    .filter((sc): sc is number => typeof sc === 'number' && !isNaN(sc));
 
   const averageScore =
     validScores.length > 0

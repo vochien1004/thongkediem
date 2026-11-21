@@ -18,6 +18,13 @@ import {
 import defaultAppletConfig from '../firebase-applet-config.json';
 import { StudentScore, SystemConfig, ScoreThresholds, FirebaseCustomConfig } from './types';
 import { classifyScore, DEFAULT_THRESHOLDS } from './utils/scoreClassifier';
+import {
+  buildCompositeScoreId,
+  normalizeAcademicYear,
+  normalizeExamPeriodFields,
+} from './utils/scoreId';
+
+export { buildCompositeScoreId };
 
 export const LOCAL_STORAGE_FIREBASE_KEY = 'eduscore_firebase_config_v1';
 export const STUDENT_SCORES_COLLECTION = 'student_scores';
@@ -345,18 +352,11 @@ function normalizeFirestoreDoc(id: string, data: any, thresholds: ScoreThreshold
   const rank = classifyScore(rawScore, thresholds);
 
   // Năm học, Học kỳ, Đợt lấy điểm
-  const academicYear = String(data.academicYear || data.namHoc || '2025-2026').trim();
-  const semester = String(data.semester || data.hocKy || 'HK1').trim();
-  let period = String(data.period || data.dotDiem || 'GKI').trim();
-
-  // Chuẩn hóa tên đợt cho HK2: GKII và CKII trên toàn hệ thống và Firebase
-  if (semester === 'HK2') {
-    if (period === 'GKI' || period === 'GKI-HK2' || period === 'GK1') {
-      period = 'GKII';
-    } else if (period === 'CKI' || period === 'CKI-HK2' || period === 'CK1') {
-      period = 'CKII';
-    }
-  }
+  const academicYear = normalizeAcademicYear(data.academicYear || data.namHoc || '2025-2026');
+  const { semester, period } = normalizeExamPeriodFields(
+    data.semester || data.hocKy || 'HK1',
+    data.period || data.dotDiem || 'GKI'
+  );
 
   return {
     id,
@@ -466,30 +466,7 @@ export async function fetchStudentsFromFirestoreOnce(
   }
 }
 
-/**
- * Tạo ID kết hợp (Composite Key) chuẩn xác cho điểm học sinh:
- * [studentId + subject + academicYear + semester + period]
- * Đảm bảo upload lại cùng đợt điểm sẽ ghi đè / cập nhật (Merge) mà không bị trùng lặp.
- */
-export function buildCompositeScoreId(
-  studentId: string,
-  subject: string,
-  academicYear: string,
-  semester: string,
-  period: string
-): string {
-  const normYear = (academicYear || '2025-2026').replace(/\s+/g, '');
-  const normSem = (semester || 'HK1').replace(/\s+/g, '');
-  const normPer = (period || 'GKI').replace(/\s+/g, '');
-  const normSub = (subject || 'Toan').replace(/\s+/g, '');
-  const normId = (studentId || 'HS').replace(/\s+/g, '');
-
-  return `${normYear}_${normSem}_${normPer}_${normSub}_${normId}`
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-zA-Z0-9_-]/g, '_')
-    .toLowerCase();
-}
+// buildCompositeScoreId được định nghĩa tập trung tại src/utils/scoreId.ts và re-export ở đầu file này.
 
 /**
  * Lưu danh sách điểm học sinh lên Firestore (Collection `student_scores`) sử dụng WriteBatch (<=450 bản ghi/batch)
@@ -558,18 +535,11 @@ export async function saveStudentsToFirestore(
       const subject = student.subject || student.monHoc || 'Toán';
       const studentId = student.studentId || student.soBD || 'HS';
       const className = student.class || student.lop || 'Lop';
-      const academicYear = student.academicYear || student.namHoc || '2025-2026';
-      const semester = student.semester || student.hocKy || 'HK1';
-      let period = student.period || student.dotDiem || 'GKI';
-
-      // Chuẩn hóa tên đợt HK2: GKII và CKII
-      if (semester === 'HK2') {
-        if (period === 'GKI' || period === 'GKI-HK2' || period === 'GK1') {
-          period = 'GKII';
-        } else if (period === 'CKI' || period === 'CKI-HK2' || period === 'CK1') {
-          period = 'CKII';
-        }
-      }
+      const academicYear = normalizeAcademicYear(student.academicYear || student.namHoc || '2025-2026');
+      const { semester, period } = normalizeExamPeriodFields(
+        student.semester || student.hocKy || 'HK1',
+        student.period || student.dotDiem || 'GKI'
+      );
 
       distinctSubjectsSet.add(subject);
 
@@ -687,18 +657,11 @@ export async function saveSingleStudentToFirestore(student: StudentScore): Promi
   const subject = student.subject || student.monHoc || 'Toán';
   const studentId = student.studentId || student.soBD || 'HS';
   const className = student.class || student.lop || 'Lop';
-  const academicYear = student.academicYear || student.namHoc || '2025-2026';
-  const semester = student.semester || student.hocKy || 'HK1';
-  let period = student.period || student.dotDiem || 'GKI';
-
-  // Chuẩn hóa tên đợt HK2: GKII và CKII
-  if (semester === 'HK2') {
-    if (period === 'GKI' || period === 'GKI-HK2' || period === 'GK1') {
-      period = 'GKII';
-    } else if (period === 'CKI' || period === 'CKI-HK2' || period === 'CK1') {
-      period = 'CKII';
-    }
-  }
+  const academicYear = normalizeAcademicYear(student.academicYear || student.namHoc || '2025-2026');
+  const { semester, period } = normalizeExamPeriodFields(
+    student.semester || student.hocKy || 'HK1',
+    student.period || student.dotDiem || 'GKI'
+  );
 
   const safeId = buildCompositeScoreId(studentId, subject, academicYear, semester, period);
   const docRef = doc(db, STUDENT_SCORES_COLLECTION, safeId);
