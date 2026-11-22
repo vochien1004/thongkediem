@@ -1,5 +1,6 @@
 import XLSX from 'xlsx-js-style';
 import { StudentScore, SystemConfig, GlobalFilterState } from '../types';
+import { isCongNgheCN, isCongNgheNN } from './exportQualityBySubjectExcel';
 
 // Danh sách 12 môn học chuẩn đúng thứ tự theo biểu mẫu báo cáo Sở GD&ĐT (image.png):
 // Toán | Văn | Tiếng Anh | Vật lý | Hóa | Sinh | Sử | Địa | Tin | KTPL | CNCN | CNNN
@@ -109,30 +110,19 @@ export function mapSubjectToStandardColumn(rawSubject: string): string {
     return 'KTPL';
   }
 
-  // CNCN (Công nghệ công nghiệp)
-  if (
-    s === 'cncn' ||
-    s.includes('công nghệ cn') ||
-    s.includes('cong nghe cn') ||
-    s.includes('công nghệ công nghiệp') ||
-    s.includes('cong nghe cong nghiep') ||
-    s.includes('cn công nghiệp') ||
-    s === 'công nghệ' ||
-    s === 'cong nghe'
-  ) {
+  // CNCN (Công nghệ công nghiệp) - tách biệt hoàn toàn với CNNN và Công nghệ chung
+  if (isCongNgheCN(rawSubject)) {
     return 'CNCN';
   }
 
   // CNNN (Công nghệ nông nghiệp)
-  if (
-    s === 'cnnn' ||
-    s.includes('công nghệ nn') ||
-    s.includes('cong nghe nn') ||
-    s.includes('công nghệ nông nghiệp') ||
-    s.includes('cong nghe nong nghiep') ||
-    s.includes('cn nông nghiệp')
-  ) {
+  if (isCongNgheNN(rawSubject)) {
     return 'CNNN';
+  }
+
+  // Công nghệ chung (nếu không ghi rõ CN hay NN) giữ riêng, không gộp vào CNCN hay CNNN
+  if (s === 'công nghệ' || s === 'cong nghe' || s === 'cn') {
+    return 'Công nghệ';
   }
 
   return rawSubject.trim();

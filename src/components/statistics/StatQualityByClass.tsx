@@ -21,6 +21,7 @@ import { StudentScore, SystemConfig, GlobalFilterState } from '../../types';
 import { calculateStats } from '../../utils/scoreClassifier';
 import {
   getShortSubjectName,
+  getFullSubjectDisplayName,
   calculateQualityClassStats,
 } from '../../utils/exportQualityBySubjectExcel';
 import {
@@ -77,12 +78,13 @@ export const StatQualityByClass: React.FC<StatQualityByClassProps> = ({
       return matchCls && matchGrd;
     });
 
-    // Gom nhóm theo Môn học
+    // Gom nhóm theo Môn học (chuẩn hóa theo tên ngắn để tách biệt hoàn toàn CNCN và CNNN)
     const subjectMap: Record<string, StudentScore[]> = {};
     filtered.forEach((s) => {
-      const subj = s.monHoc || s.subject || 'Chung';
-      if (!subjectMap[subj]) subjectMap[subj] = [];
-      subjectMap[subj].push(s);
+      const rawSubj = (s.monHoc || s.subject || '').trim() || 'Chung';
+      const canonicalSubj = getShortSubjectName(rawSubj);
+      if (!subjectMap[canonicalSubj]) subjectMap[canonicalSubj] = [];
+      subjectMap[canonicalSubj].push(s);
     });
 
     // LỌC BỎ CÁC MÔN HỌC KHÔNG CÓ HỌC SINH NÀO DỰ THI (slDuKt === 0)
@@ -97,7 +99,7 @@ export const StatQualityByClass: React.FC<StatQualityByClassProps> = ({
       const stats = calculateStats(list);
       const quality = calculateQualityClassStats(list);
       return {
-        subjectName: subj,
+        subjectName: getFullSubjectDisplayName(subj),
         shortName: getShortSubjectName(subj),
         stats,
         quality,

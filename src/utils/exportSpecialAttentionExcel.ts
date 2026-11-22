@@ -3,6 +3,7 @@ import { StudentScore, SystemConfig, GlobalFilterState } from '../types';
 import { getReportHeaderInfo } from './syncExamInfo';
 import { mapSubjectToStandardColumn } from './exportQuantityNeedAttentionExcel';
 import { STANDARD_SHEET_SUBJECTS } from './exportListNeedAttentionExcel';
+import { getFullSubjectDisplayName } from './exportQualityBySubjectExcel';
 
 // Ngưỡng điểm quan tâm đặc biệt (<= 3.5 điểm)
 export const SPECIAL_ATTENTION_THRESHOLD = 3.5;
@@ -169,10 +170,10 @@ export function exportSpecialAttentionExcel(
     merges.push({ s: { r: currentRow, c: 0 }, e: { r: currentRow, c: 5 } });
     currentRow++;
 
-    // Dòng 6: Môn:    Toán
+    // Dòng 6: Môn:    Toán / Công nghệ CN / Công nghệ NN...
     sheetData.push([
       makeCell('Môn:', { font: { bold: true, sz: 11 } }),
-      makeCell(subjectName, { font: { bold: true, sz: 11 } }),
+      makeCell(getFullSubjectDisplayName(subjectName), { font: { bold: true, sz: 11 } }),
       makeCell(''),
       makeCell(''),
       makeCell(''),

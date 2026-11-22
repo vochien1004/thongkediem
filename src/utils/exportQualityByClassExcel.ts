@@ -103,13 +103,14 @@ export function buildClassWorksheet(
   signerName: string = 'Hoàng Thị Thanh Bình',
   globalFilter?: GlobalFilterState
 ): XLSX.WorkSheet {
-  // Lấy các môn mà học sinh lớp này tham gia
+  // Lấy các môn mà học sinh lớp này tham gia (gom theo tên chuẩn để CNCN và CNNN tách biệt rõ ràng)
   const subjectMap: Record<string, StudentScore[]> = {};
   allStudentsOfClass.forEach((s) => {
-    const subj = s.monHoc || s.subject || '';
-    if (!subj) return;
-    if (!subjectMap[subj]) subjectMap[subj] = [];
-    subjectMap[subj].push(s);
+    const rawSubj = (s.monHoc || s.subject || '').trim();
+    if (!rawSubj) return;
+    const canonicalSubj = getShortSubjectName(rawSubj);
+    if (!subjectMap[canonicalSubj]) subjectMap[canonicalSubj] = [];
+    subjectMap[canonicalSubj].push(s);
   });
 
   // Lọc chỉ lấy các môn thực sự có học sinh dự kiểm tra (slDuKt > 0)

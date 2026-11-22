@@ -2,6 +2,7 @@ import XLSX from 'xlsx-js-style';
 import { StudentScore, SystemConfig, GlobalFilterState } from '../types';
 import { getReportHeaderInfo } from './syncExamInfo';
 import { mapSubjectToStandardColumn } from './exportQuantityNeedAttentionExcel';
+import { getFullSubjectDisplayName } from './exportQualityBySubjectExcel';
 
 // Danh sách thứ tự 12 môn học chuẩn như trên tab thanh Sheet của ảnh mẫu:
 // Toán | Văn | Tiếng Anh | Sử | Tin | Vật lý | Hóa | Sinh | Địa | KTPL | CNCN | CNNN
@@ -184,10 +185,10 @@ export function exportListNeedAttentionExcel(
     merges.push({ s: { r: currentRow, c: 0 }, e: { r: currentRow, c: 5 } });
     currentRow++;
 
-    // Dòng 6: Môn:    Toán
+    // Dòng 6: Môn:    Toán / Công nghệ CN / Công nghệ NN...
     sheetData.push([
       makeCell('Môn:', { font: { bold: true, sz: 11 } }),
-      makeCell(subjectName, { font: { bold: true, sz: 11 } }),
+      makeCell(getFullSubjectDisplayName(subjectName), { font: { bold: true, sz: 11 } }),
       makeCell(''),
       makeCell(''),
       makeCell(''),

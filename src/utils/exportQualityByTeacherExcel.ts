@@ -1,6 +1,7 @@
 import XLSX from 'xlsx-js-style';
 import { StudentScore, SystemConfig, GlobalFilterState } from '../types';
 import { compareSubjectsStandardOrder } from './exportQualityByClassExcel';
+import { getShortSubjectName, getFullSubjectDisplayName } from './exportQualityBySubjectExcel';
 
 // Định nghĩa viền ô bảng tính
 const BORDER_BLACK_THIN = { style: 'thin', color: { rgb: '000000' } };
@@ -109,23 +110,31 @@ export function calculateTeacherGroupedStats(
 
   if (teacherStudents.length === 0) return [];
 
-  // Danh sách các môn học giáo viên này giảng dạy
-  const subjects = Array.from(
-    new Set(
-      teacherStudents
-        .map((s) => (s.monHoc || s.subject || '').trim())
-        .filter((subj): subj is string => Boolean(subj))
-    )
-  ).sort(compareSubjectsStandardOrder);
+  // Danh sách các môn học giáo viên này giảng dạy (gom theo tên chuẩn để tách biệt hoàn toàn Công nghệ CN và Công nghệ NN)
+  const subjectGroupsMap = new Map<string, { displayName: string; list: StudentScore[] }>();
+  teacherStudents.forEach((s) => {
+    const rawSubj = (s.monHoc || s.subject || '').trim();
+    if (!rawSubj) return;
+    const shortKey = getShortSubjectName(rawSubj);
+    if (!subjectGroupsMap.has(shortKey)) {
+      subjectGroupsMap.set(shortKey, {
+        displayName: getFullSubjectDisplayName(rawSubj),
+        list: [],
+      });
+    }
+    subjectGroupsMap.get(shortKey)!.list.push(s);
+  });
+
+  const sortedSubjectKeys = Array.from(subjectGroupsMap.keys()).sort(compareSubjectsStandardOrder);
 
   const { datMin = 5.0, khaMin = 6.5, totMin = 8.0 } = config.thresholds || {};
 
   const result: TeacherSubjectStatGroup[] = [];
 
-  subjects.forEach((subj) => {
-    const studentsOfSubj = teacherStudents.filter(
-      (s) => (s.monHoc || s.subject || '').trim() === subj
-    );
+  sortedSubjectKeys.forEach((shortKey) => {
+    const groupEntry = subjectGroupsMap.get(shortKey)!;
+    const subj = groupEntry.displayName;
+    const studentsOfSubj = groupEntry.list;
 
     // Lấy tất cả các lớp mà GV dạy môn này
     const classNames = Array.from(

@@ -26,7 +26,9 @@ import {
   extractGrade,
   calculateQualityClassStats,
   getShortSubjectName,
+  getFullSubjectDisplayName,
 } from '../../utils/exportQualityBySubjectExcel';
+import { compareSubjectsStandardOrder } from '../../utils/exportQualityByClassExcel';
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, Title, Tooltip, Legend);
 
@@ -46,10 +48,18 @@ export const StatQualityBySubject: React.FC<StatQualityBySubjectProps> = ({
   const [gradeFilter, setGradeFilter] = useState<string>('ALL');
   const [viewLayout, setViewLayout] = useState<'official' | 'extended'>('official');
 
-  // Danh sách các môn học duy nhất
+  // Danh sách các môn học duy nhất (chuẩn hóa để CNCN và CNNN tách biệt rõ ràng, không trùng tên viết tắt)
   const uniqueSubjects = useMemo(() => {
-    const subs = students.map((s) => s.monHoc || s.subject).filter((s): s is string => Boolean(s));
-    return Array.from(new Set(subs)).sort();
+    const canonicalMap = new Map<string, string>();
+    students.forEach((s) => {
+      const raw = (s.monHoc || s.subject || '').trim();
+      if (!raw) return;
+      const shortKey = getShortSubjectName(raw);
+      if (!canonicalMap.has(shortKey)) {
+        canonicalMap.set(shortKey, getFullSubjectDisplayName(raw));
+      }
+    });
+    return Array.from(canonicalMap.values()).sort(compareSubjectsStandardOrder);
   }, [students]);
 
   // Danh sách các khối duy nhất
@@ -60,8 +70,13 @@ export const StatQualityBySubject: React.FC<StatQualityBySubjectProps> = ({
 
   // Thống kê phân tích theo Môn đối với từng Lớp
   const dataReport = useMemo(() => {
+    const selectedShort = selectedSubject === 'ALL' ? '' : getShortSubjectName(selectedSubject);
     const filtered = students.filter((s) => {
-      const matchSub = selectedSubject === 'ALL' ? true : (s.monHoc || s.subject) === selectedSubject;
+      const rawSub = (s.monHoc || s.subject || '').trim();
+      const matchSub =
+        selectedSubject === 'ALL'
+          ? true
+          : rawSub === selectedSubject || (rawSub !== '' && getShortSubjectName(rawSub) === selectedShort);
       const matchGrd = gradeFilter === 'ALL' ? true : (s.khoi || s.grade) === gradeFilter;
       return matchSub && matchGrd;
     });

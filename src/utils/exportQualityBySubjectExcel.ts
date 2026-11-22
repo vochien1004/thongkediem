@@ -2,49 +2,129 @@ import XLSX from 'xlsx-js-style';
 import { StudentScore, SystemConfig, GlobalFilterState } from '../types';
 import { getReportHeaderInfo } from './syncExamInfo';
 
+function normalizeSubjectText(subject: string): { noAccent: string; compact: string } {
+  const noAccent = (subject || '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd');
+  const compact = noAccent.replace(/[^a-z0-9]/g, '');
+  return { noAccent, compact };
+}
+
+/**
+ * Nhận diện chính xác môn Công nghệ Công nghiệp (CNCN)
+ * Hỗ trợ đầy đủ biến thể: CNCN, Công nghệ CN, Công nghệ - CN, Công nghệ (CN), CN-CN, Công nghệ công nghiệp, CN công nghiệp...
+ */
+export function isCongNgheCN(subject: string): boolean {
+  const { noAccent, compact } = normalizeSubjectText(subject);
+  if (!compact) return false;
+  return (
+    compact === 'cncn' ||
+    compact === 'congnghecn' ||
+    compact === 'congnghecongnghiep' ||
+    compact === 'cncongnghiep' ||
+    noAccent.includes('cong nghiep') ||
+    (noAccent.includes('cong nghe') && /(^|[^a-z0-9])cn([^a-z0-9]|$)/.test(noAccent)) ||
+    /^cn[\s\-_/().]+cn$/.test(noAccent)
+  );
+}
+
+/**
+ * Nhận diện chính xác môn Công nghệ Nông nghiệp (CNNN)
+ * Hỗ trợ đầy đủ biến thể: CNNN, Công nghệ NN, Công nghệ - NN, Công nghệ (NN), CN-NN, Công nghệ nông nghiệp, CN nông nghiệp...
+ */
+export function isCongNgheNN(subject: string): boolean {
+  const { noAccent, compact } = normalizeSubjectText(subject);
+  if (!compact) return false;
+  return (
+    compact === 'cnnn' ||
+    compact === 'congnghenn' ||
+    compact === 'congnghenongnghiep' ||
+    compact === 'cnnongnghiep' ||
+    noAccent.includes('nong nghiep') ||
+    (noAccent.includes('cong nghe') && /(^|[^a-z0-9])nn([^a-z0-9]|$)/.test(noAccent)) ||
+    /^cn[\s\-_/().]+nn$/.test(noAccent)
+  );
+}
+
 /**
  * Chuẩn hóa tên tab sheet của môn học theo format ngắn gọn quen thuộc
  * Khớp chính xác với hình ảnh: Toán | Văn | Tiếng Anh | Sử | Tin | Vật lý | Hóa | Sinh | Địa | KTPL | CNCN | CNNN
  */
 export function getShortSubjectName(subject: string): string {
-  const s = (subject || '').trim().toLowerCase();
-  if (s === 'toán' || s === 'toan') return 'Toán';
-  if (s === 'ngữ văn' || s === 'ngu van' || s === 'văn' || s === 'van') return 'Văn';
-  if (s.includes('tiếng anh') || s.includes('ngoại ngữ') || s === 'anh' || s === 'english') return 'Tiếng Anh';
-  if (s === 'lịch sử' || s === 'lich su' || s === 'sử' || s === 'su') return 'Sử';
-  if (s === 'tin học' || s === 'tin hoc' || s === 'tin') return 'Tin';
-  if (s === 'vật lí' || s === 'vật lý' || s === 'vat ly' || s === 'vat li' || s === 'lý' || s === 'lí') return 'Vật lý';
-  if (s === 'hóa học' || s === 'hoa hoc' || s === 'hóa' || s === 'hoa') return 'Hóa';
-  if (s === 'sinh học' || s === 'sinh hoc' || s === 'sinh') return 'Sinh';
-  if (s === 'địa lí' || s === 'địa lý' || s === 'dia ly' || s === 'dia li' || s === 'địa' || s === 'dia') return 'Địa';
-  if (s.includes('ktpl') || s.includes('kinh tế') || s.includes('pháp luật')) return 'KTPL';
-  if (s.includes('cncn') || s.includes('công nghiệp')) return 'CNCN';
-  if (s.includes('cnnn') || s.includes('nông nghiệp')) return 'CNNN';
-  if (s.includes('công nghệ') || s === 'cn') return 'Công nghệ';
-  if (s.includes('gdqp') || s.includes('quốc phòng')) return 'GDQP';
-  if (s.includes('gdtc') || s.includes('thể dục')) return 'GDTC';
+  const raw = (subject || '').trim();
+  const s = raw.toLowerCase();
+  const { noAccent, compact } = normalizeSubjectText(raw);
 
-  return subject.slice(0, 30);
+  if (s === 'toán' || noAccent === 'toan' || noAccent === 'toan hoc') return 'Toán';
+  if (s === 'ngữ văn' || noAccent === 'ngu van' || s === 'văn' || noAccent === 'van') return 'Văn';
+  if (
+    noAccent.includes('tieng anh') ||
+    noAccent.includes('ngoai ngu') ||
+    noAccent === 'anh' ||
+    noAccent === 'english' ||
+    noAccent === 'nn1'
+  ) {
+    return 'Tiếng Anh';
+  }
+  if (s === 'lịch sử' || noAccent === 'lich su' || s === 'sử' || noAccent === 'su') return 'Sử';
+  if (s === 'tin học' || noAccent === 'tin hoc' || noAccent === 'tin') return 'Tin';
+  if (noAccent === 'vat ly' || noAccent === 'vat li' || noAccent === 'ly' || noAccent === 'li') return 'Vật lý';
+  if (noAccent === 'hoa hoc' || noAccent === 'hoa') return 'Hóa';
+  if (noAccent === 'sinh hoc' || noAccent === 'sinh') return 'Sinh';
+  if (noAccent === 'dia ly' || noAccent === 'dia li' || noAccent === 'dia') return 'Địa';
+  if (
+    noAccent.includes('ktpl') ||
+    noAccent.includes('kinh te') ||
+    noAccent.includes('phap luat') ||
+    compact === 'gdktpl' ||
+    compact === 'gdcd'
+  ) {
+    return 'KTPL';
+  }
+  // Tách biệt hoàn toàn Công nghệ CN và Công nghệ NN
+  if (isCongNgheCN(raw)) return 'CNCN';
+  if (isCongNgheNN(raw)) return 'CNNN';
+  if (noAccent === 'cong nghe' || compact === 'congnghe' || compact === 'cn') return 'Công nghệ';
+  if (noAccent.includes('gdqp') || noAccent.includes('quoc phong')) return 'GDQP';
+  if (noAccent.includes('gdtc') || noAccent.includes('the duc')) return 'GDTC';
+
+  return raw.slice(0, 30);
 }
 
 /**
  * Tên đầy đủ hiển thị tại dòng "Môn: ..." trên đầu trang
  */
 export function getFullSubjectDisplayName(subject: string): string {
-  const s = (subject || '').trim().toLowerCase();
-  if (s === 'toán' || s === 'toan') return 'Toán';
-  if (s === 'ngữ văn' || s === 'ngu van' || s === 'văn' || s === 'van') return 'Ngữ văn';
-  if (s.includes('tiếng anh') || s.includes('ngoại ngữ') || s === 'anh') return 'Tiếng Anh';
-  if (s === 'lịch sử' || s === 'lich su' || s === 'sử') return 'Lịch sử';
-  if (s === 'tin học' || s === 'tin hoc' || s === 'tin') return 'Tin học';
-  if (s.includes('vật lí') || s.includes('vật lý') || s === 'lý' || s === 'lí') return 'Vật lý';
-  if (s === 'hóa học' || s === 'hoa hoc' || s === 'hóa') return 'Hóa học';
-  if (s === 'sinh học' || s === 'sinh hoc' || s === 'sinh') return 'Sinh học';
-  if (s.includes('địa')) return 'Địa lí';
-  if (s.includes('ktpl') || s.includes('kinh tế')) return 'Giáo dục Kinh tế và Pháp luật';
-  if (s.includes('cncn')) return 'CNCN';
-  if (s.includes('cnnn')) return 'CNNN';
-  return subject;
+  const raw = (subject || '').trim();
+  const { noAccent, compact } = normalizeSubjectText(raw);
+
+  if (noAccent === 'toan' || noAccent === 'toan hoc') return 'Toán';
+  if (noAccent === 'ngu van' || noAccent === 'van') return 'Ngữ văn';
+  if (noAccent.includes('tieng anh') || noAccent.includes('ngoai ngu') || noAccent === 'anh' || noAccent === 'nn1') {
+    return 'Tiếng Anh';
+  }
+  if (noAccent === 'lich su' || noAccent === 'su') return 'Lịch sử';
+  if (noAccent === 'tin hoc' || noAccent === 'tin') return 'Tin học';
+  if (noAccent === 'vat li' || noAccent === 'vat ly' || noAccent === 'ly' || noAccent === 'li') return 'Vật lý';
+  if (noAccent === 'hoa hoc' || noAccent === 'hoa') return 'Hóa học';
+  if (noAccent === 'sinh hoc' || noAccent === 'sinh') return 'Sinh học';
+  if (noAccent === 'dia li' || noAccent === 'dia ly' || noAccent === 'dia') return 'Địa lí';
+  if (
+    noAccent.includes('ktpl') ||
+    noAccent.includes('kinh te') ||
+    noAccent.includes('phap luat') ||
+    compact === 'gdktpl' ||
+    compact === 'gdcd'
+  ) {
+    return 'Giáo dục Kinh tế và Pháp luật';
+  }
+  if (isCongNgheCN(raw)) return 'Công nghệ CN';
+  if (isCongNgheNN(raw)) return 'Công nghệ NN';
+  if (noAccent === 'cong nghe' || compact === 'congnghe' || compact === 'cn') return 'Công nghệ';
+  return raw;
 }
 
 /**
@@ -191,10 +271,11 @@ export function buildSubjectWorksheet(
   globalFilter?: GlobalFilterState
 ): XLSX.WorkSheet {
   // LỌC CHÍNH XÁC CÁC HỌC SINH THUỘC ĐÚNG MÔN HỌC NÀY:
+  const targetShortName = getShortSubjectName(subjectOriginalName);
   const subjectStudents = allStudentsOfSubject.filter((s) => {
-    const m = s.monHoc || s.subject;
-    if (!m) return true;
-    return m === subjectOriginalName || getShortSubjectName(m) === getShortSubjectName(subjectOriginalName);
+    const m = (s.monHoc || s.subject || '').trim();
+    if (!m) return false;
+    return m === subjectOriginalName || getShortSubjectName(m) === targetShortName;
   });
 
   // LẤY DANH SÁCH LỚP:
@@ -777,22 +858,30 @@ export function exportQualityBySubjectExcelFile(
     'Công nghệ NN',
   ];
 
-  // Danh sách môn sẽ tạo: ưu tiên các môn hiện có trong dữ liệu
-  const allTargetSubjects = [...existingSubjects];
-  standardSubjects.forEach((std) => {
-    const exists = allTargetSubjects.some(
-      (ex) => getShortSubjectName(ex) === getShortSubjectName(std)
-    );
-    if (!exists) {
-      allTargetSubjects.push(std);
+  // Danh sách môn sẽ tạo: khử trùng theo tên chuẩn (VD: 'Công nghệ CN' và 'CNCN' gom chung 1 sheet CNCN,
+  // nhưng 'Công nghệ CN' (CNCN) và 'Công nghệ NN' (CNNN) LUÔN tách thành 2 sheet riêng biệt)
+  const canonicalSubjectMap = new Map<string, string>();
+  existingSubjects.forEach((ex) => {
+    const shortKey = getShortSubjectName(ex);
+    if (!canonicalSubjectMap.has(shortKey)) {
+      canonicalSubjectMap.set(shortKey, ex);
     }
   });
+  standardSubjects.forEach((std) => {
+    const shortKey = getShortSubjectName(std);
+    if (!canonicalSubjectMap.has(shortKey)) {
+      canonicalSubjectMap.set(shortKey, std);
+    }
+  });
+  const allTargetSubjects = Array.from(canonicalSubjectMap.values());
 
   // Lọc chỉ giữ các môn thực sự có học sinh tham gia dự kiểm tra
   const activeSubjects = allTargetSubjects.filter((subName) => {
+    const targetShort = getShortSubjectName(subName);
     const subStudents = students.filter((s) => {
-      const m = s.monHoc || s.subject || '';
-      return m === subName || getShortSubjectName(m) === getShortSubjectName(subName);
+      const m = (s.monHoc || s.subject || '').trim();
+      if (!m) return false;
+      return m === subName || getShortSubjectName(m) === targetShort;
     });
     const tested = subStudents.filter(
       (s) => s.diem !== null && s.diem !== undefined && !isNaN(Number(s.diem))
