@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import {
   UploadCloud,
   FileSpreadsheet,
@@ -35,12 +35,14 @@ import {
   saveStudentsToFirestore,
   saveSingleStudentToFirestore,
   deleteStudentFromFirestore,
-  clearAllStudentsFromFirestore,
+  deleteStudentsByScopeFromFirestore,
+  isRecordInDeleteScope,
+  DeleteScopeCriteria,
   buildCompositeScoreId,
 } from '../firebaseService';
 import { saveLatestUploadedFilter } from '../utils/periodDetection';
 import { getStudentCanonicalKey, normalizeAcademicYear } from '../utils/scoreId';
-import { DeleteAllConfirmModal } from './DeleteAllConfirmModal';
+import { DeletePeriodConfirmModal, DeletePeriodPayload } from './DeletePeriodConfirmModal';
 
 interface UploadViewProps {
   students: StudentScore[];
@@ -48,6 +50,10 @@ interface UploadViewProps {
   config: SystemConfig;
   onLoadSampleData: () => void;
   onDeleteAll?: (onProgress?: (current: number, total: number) => void) => Promise<void>;
+  onDeleteByPeriod?: (
+    criteria: DeleteScopeCriteria,
+    onProgress?: (current: number, total: number) => void
+  ) => Promise<{ success: boolean; count: number; quotaExceeded?: boolean }>;
   globalFilter?: GlobalFilterState;
   onFilterChange?: (filter: GlobalFilterState) => void;
   availableYears?: string[];
@@ -58,7 +64,7 @@ export const UploadView: React.FC<UploadViewProps> = ({
   setStudents,
   config,
   onLoadSampleData,
-  onDeleteAll,
+  onDeleteByPeriod,
   globalFilter,
   onFilterChange,
   availableYears = ['2024-2025', '2025-2026', '2026-2027'],
@@ -115,10 +121,20 @@ export const UploadView: React.FC<UploadViewProps> = ({
     }
   }, [globalFilter?.academicYear, globalFilter?.semester, globalFilter?.period]);
 
-  // Modal Xóa tất cả bản ghi
-  const [isDeleteAllModalOpen, setIsDeleteAllModalOpen] = useState(false);
-  const [isDeletingAll, setIsDeletingAll] = useState(false);
-  const [deleteAllProgress, setDeleteAllProgress] = useState<{ current: number; total: number } | null>(null);
+  // Modal Xóa dữ liệu điểm theo đợt kiểm tra
+  const [isDeletePeriodModalOpen, setIsDeletePeriodModalOpen] = useState(false);
+  const [isDeletingPeriod, setIsDeletingPeriod] = useState(false);
+  const [deletePeriodProgress, setDeletePeriodProgress] = useState<{ current: number; total: number } | null>(null);
+
+  // Số bản ghi thuộc đúng đợt kiểm tra đang chọn ở khu vực Nhập dữ liệu
+  const currentUploadPeriodCount = useMemo(() => {
+    const criteria: DeleteScopeCriteria = {
+      academicYear: normalizeAcademicYear(uploadYear),
+      semester: uploadSemester,
+      periodId: uploadPeriod,
+    };
+    return students.filter((s) => isRecordInDeleteScope(s, criteria)).length;
+  }, [students, uploadYear, uploadSemester, uploadPeriod]);
 
   // Lưu file đã chọn để chuyển đổi hoặc phân tích lại
   const [currentFile, setCurrentFile] = useState<File | null>(null);
@@ -454,32 +470,58 @@ export const UploadView: React.FC<UploadViewProps> = ({
     }
   };
 
-  // Mở bảng hỏi xác nhận xóa toàn bộ dữ liệu
-  const handleOpenDeleteAllModal = () => {
-    setIsDeleteAllModalOpen(true);
+  // Mở hộp thoại chọn & xác nhận xóa dữ liệu theo đợt kiểm tra
+  const handleOpenDeletePeriodModal = () => {
+    setIsDeletePeriodModalOpen(true);
   };
 
-  // Thực hiện xóa toàn bộ dữ liệu cả trên Firebase Firestore và trong chương trình
-  const handleConfirmDeleteAll = async () => {
-    setIsDeletingAll(true);
+  // Thực hiện xóa dữ liệu CHỈ của đợt kiểm tra / học kỳ / năm học đã chọn (trên cả Firebase Firestore và chương trình)
+  const handleConfirmDeleteByPeriod = async (payload: DeletePeriodPayload) => {
+    setIsDeletingPeriod(true);
     setErrorMessage(null);
+    const criteria: DeleteScopeCriteria = {
+      academicYear: normalizeAcademicYear(payload.academicYear),
+      semester: payload.semester,
+      periodId: payload.periodId,
+    };
+
     try {
-      if (onDeleteAll) {
-        await onDeleteAll((current, total) => setDeleteAllProgress({ current, total }));
-      } else {
-        await clearAllStudentsFromFirestore((current, total) => setDeleteAllProgress({ current, total }));
-        setStudents([]);
+      const res = onDeleteByPeriod
+        ? await onDeleteByPeriod(criteria, (current, total) => setDeletePeriodProgress({ current, total }))
+        : await deleteStudentsByScopeFromFirestore(criteria, (current, total) =>
+            setDeletePeriodProgress({ current, total })
+          );
+
+      if (res.quotaExceeded) {
+        const msg =
+          'Hạn mức ghi/xóa miễn phí trong ngày của Cloud Firestore đã đạt giới hạn. Không thể xóa trên Firebase lúc này, vui lòng thử lại sau.';
+        setErrorMessage(msg);
+        throw new Error(msg);
       }
-      setMultiSheetResult(null);
-      setCurrentFile(null);
-      setFirebaseStatusMessage('Đã xóa sạch toàn bộ bản ghi điểm trên Cloud Firestore và trên chương trình.');
-      setIsDeleteAllModalOpen(false);
+
+      if (!onDeleteByPeriod) {
+        setStudents((prev) => prev.filter((s) => !isRecordInDeleteScope(s, criteria)));
+      }
+
+      if (
+        normalizeAcademicYear(uploadYear) === criteria.academicYear &&
+        uploadSemester === payload.semester &&
+        uploadPeriod === payload.periodId
+      ) {
+        setMultiSheetResult(null);
+        setCurrentFile(null);
+      }
+
+      setFirebaseStatusMessage(
+        `Đã xóa thành công ${res.count} bản ghi điểm thuộc ${payload.label} trên Firebase Firestore và trên chương trình. Dữ liệu các đợt kiểm tra khác được giữ nguyên an toàn.`
+      );
+      setIsDeletePeriodModalOpen(false);
     } catch (err: any) {
-      setErrorMessage(`Lỗi khi xóa dữ liệu: ${err?.message || err}`);
+      setErrorMessage(`Lỗi khi xóa dữ liệu đợt kiểm tra: ${err?.message || err}`);
       throw err;
     } finally {
-      setIsDeletingAll(false);
-      setDeleteAllProgress(null);
+      setIsDeletingPeriod(false);
+      setDeletePeriodProgress(null);
     }
   };
 
@@ -517,12 +559,16 @@ export const UploadView: React.FC<UploadViewProps> = ({
             </button>
             {students.length > 0 && (
               <button
-                onClick={handleOpenDeleteAllModal}
-                className="flex-1 sm:flex-none px-3 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg border border-rose-200 transition inline-flex items-center justify-center gap-1.5"
-                title="Xóa toàn bộ bản ghi trên Firebase và chương trình"
+                onClick={handleOpenDeletePeriodModal}
+                className="flex-1 sm:flex-none px-3 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg border border-rose-200 transition inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                title="Xóa dữ liệu điểm theo từng đợt kiểm tra trên Firebase và chương trình (không ảnh hưởng đợt khác)"
               >
                 <Trash2 className="w-3.5 h-3.5 text-rose-600" />
-                <span>Xóa tất cả ({students.length})</span>
+                <span>
+                  {currentUploadPeriodCount > 0
+                    ? `Xóa đợt ${uploadPeriod} (${currentUploadPeriodCount})`
+                    : 'Xóa điểm theo đợt'}
+                </span>
               </button>
             )}
           </div>
@@ -842,12 +888,16 @@ export const UploadView: React.FC<UploadViewProps> = ({
                   <span>Xuất Excel đa sheet</span>
                 </button>
                 <button
-                  onClick={handleOpenDeleteAllModal}
+                  onClick={handleOpenDeletePeriodModal}
                   className="flex-1 sm:flex-none px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold rounded-lg border border-rose-200 transition inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                  title="Xóa toàn bộ bản ghi trên Firebase và trong chương trình"
+                  title="Xóa dữ liệu điểm theo từng đợt kiểm tra trên Firebase và chương trình (không ảnh hưởng đợt khác)"
                 >
                   <Trash2 className="w-3.5 h-3.5 text-rose-600" />
-                  <span>Xóa tất cả ({students.length})</span>
+                  <span>
+                    {currentUploadPeriodCount > 0
+                      ? `Xóa đợt ${uploadPeriod} (${currentUploadPeriodCount})`
+                      : 'Xóa điểm theo đợt'}
+                  </span>
                 </button>
               </>
             )}
@@ -1301,18 +1351,22 @@ export const UploadView: React.FC<UploadViewProps> = ({
         </div>
       )}
 
-      {/* Bảng hỏi xác nhận xóa toàn bộ bản ghi (Modal) */}
-      <DeleteAllConfirmModal
-        isOpen={isDeleteAllModalOpen}
+      {/* Bảng hỏi chọn & xác nhận xóa dữ liệu theo Đợt kiểm tra (Modal) */}
+      <DeletePeriodConfirmModal
+        isOpen={isDeletePeriodModalOpen}
         onClose={() => {
-          if (!isDeletingAll) {
-            setIsDeleteAllModalOpen(false);
+          if (!isDeletingPeriod) {
+            setIsDeletePeriodModalOpen(false);
           }
         }}
-        onConfirmDelete={handleConfirmDeleteAll}
+        onConfirmDeletePeriod={handleConfirmDeleteByPeriod}
         students={students}
-        isDeleting={isDeletingAll}
-        deleteProgress={deleteAllProgress}
+        availableYears={availableYears}
+        initialYear={uploadYear}
+        initialSemester={uploadSemester}
+        initialPeriod={uploadPeriod}
+        isDeleting={isDeletingPeriod}
+        deleteProgress={deletePeriodProgress}
       />
     </div>
   );

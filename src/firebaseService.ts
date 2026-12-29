@@ -840,15 +840,18 @@ export async function deleteStudentFromFirestore(studentId: string): Promise<boo
 }
 
 /**
- * Tiêu chí phạm vi xóa dữ liệu (Theo Năm học / Đợt kiểm tra)
+ * Tiêu chí phạm vi xóa dữ liệu (Theo Năm học / Học kỳ / Đợt kiểm tra)
  */
 export interface DeleteScopeCriteria {
   academicYear: string; // VD: '2025-2026' hoặc 'ALL'
+  semester?: string; // VD: 'KS' | 'HK1' | 'HK2' | 'ALL' (tùy chọn)
   periodId: string; // VD: 'KS' | 'GKI' | 'CKI' | 'GKII' | 'CKII' | 'ALL'
 }
 
 /**
- * Kiểm tra xem một bản ghi dữ liệu có thuộc phạm vi tiêu chí xóa không
+ * Kiểm tra xem một bản ghi dữ liệu có thuộc phạm vi tiêu chí xóa không.
+ * Sử dụng chuẩn hóa đồng nhất (normalizeAcademicYear + normalizeExamPeriodFields)
+ * để đảm bảo chỉ xóa đúng năm học / học kỳ / đợt kiểm tra đã chọn, tuyệt đối không xóa nhầm đợt khác.
  */
 export function isRecordInDeleteScope(
   data: {
@@ -861,52 +864,59 @@ export function isRecordInDeleteScope(
   },
   criteria: DeleteScopeCriteria
 ): boolean {
-  // 1. Kiểm tra năm học
-  if (criteria.academicYear && criteria.academicYear !== 'ALL') {
-    const docYear = String(data.academicYear || data.namHoc || '2025-2026').trim();
-    if (docYear !== criteria.academicYear) {
+  if (!criteria || !criteria.academicYear || !criteria.periodId) {
+    return false;
+  }
+
+  // 1. Kiểm tra Năm học (chuẩn hóa bỏ khoảng trắng để khớp '2025 - 2026' với '2025-2026')
+  if (criteria.academicYear !== 'ALL') {
+    const docYear = normalizeAcademicYear(data.academicYear || data.namHoc || '2025-2026');
+    const targetYear = normalizeAcademicYear(criteria.academicYear);
+    if (docYear !== targetYear) {
       return false;
     }
   }
 
-  // 2. Kiểm tra đợt kiểm tra
-  if (criteria.periodId && criteria.periodId !== 'ALL') {
-    const sem = String(data.semester || data.hocKy || 'HK1').trim();
-    const per = String(data.period || data.dotDiem || 'GKI').trim();
+  // Chuẩn hóa cặp (semester, period) của bản ghi
+  const docNorm = normalizeExamPeriodFields(
+    data.semester || data.hocKy || 'HK1',
+    data.period || data.dotDiem || 'GKI'
+  );
 
-    if (criteria.periodId === 'KS') {
-      if (per !== 'KS' && sem !== 'KS') return false;
-    } else if (criteria.periodId === 'GKI' || criteria.periodId === 'GKI-HK1') {
-      const isGkiPer = per === 'GKI' || per === 'GKI-HK1' || per === 'GK1';
-      const isHk1 = sem === 'HK1' || !data.semester;
-      if (!isGkiPer || !isHk1) return false;
-    } else if (criteria.periodId === 'CKI' || criteria.periodId === 'CKI-HK1') {
-      const isCkiPer = per === 'CKI' || per === 'CKI-HK1' || per === 'CK1';
-      const isHk1 = sem === 'HK1' || !data.semester;
-      if (!isCkiPer || !isHk1) return false;
-    } else if (criteria.periodId === 'GKII') {
-      const isGkii =
-        per === 'GKII' || ((per === 'GKI' || per === 'GKI-HK2' || per === 'GK1') && sem === 'HK2');
-      if (!isGkii) return false;
-    } else if (criteria.periodId === 'CKII') {
-      const isCkii =
-        per === 'CKII' || ((per === 'CKI' || per === 'CKI-HK2' || per === 'CK1') && sem === 'HK2');
-      if (!isCkii) return false;
-    } else {
-      if (per !== criteria.periodId) return false;
+  // 2. Nếu chỉ lọc theo học kỳ (periodId === 'ALL' nhưng có semester cụ thể)
+  if (criteria.periodId === 'ALL') {
+    if (criteria.semester && criteria.semester !== 'ALL') {
+      return docNorm.semester === criteria.semester.trim();
     }
+    return true;
   }
 
-  return true;
+  // 3. Kiểm tra chính xác Đợt kiểm tra & Học kỳ
+  const inferredTargetSem =
+    criteria.semester && criteria.semester !== 'ALL'
+      ? criteria.semester
+      : criteria.periodId === 'KS'
+      ? 'KS'
+      : criteria.periodId === 'GKII' || criteria.periodId === 'CKII'
+      ? 'HK2'
+      : 'HK1';
+
+  const targetNorm = normalizeExamPeriodFields(inferredTargetSem, criteria.periodId);
+
+  return docNorm.semester === targetNorm.semester && docNorm.period === targetNorm.period;
 }
 
 /**
- * Xóa dữ liệu học sinh trên Firestore theo phạm vi Năm học và Đợt kiểm tra
+ * Xóa dữ liệu học sinh trên Firestore theo phạm vi Năm học, Học kỳ và Đợt kiểm tra
  */
 export async function deleteStudentsByScopeFromFirestore(
   criteria: DeleteScopeCriteria,
   onProgress?: (current: number, total: number) => void
 ): Promise<{ success: boolean; count: number; quotaExceeded?: boolean }> {
+  if (!criteria || !criteria.academicYear || !criteria.periodId) {
+    throw new Error('Phạm vi xóa không hợp lệ. Vui lòng chọn đầy đủ Năm học và Đợt kiểm tra.');
+  }
+
   if (isFirestoreQuotaExceeded()) {
     return { success: false, count: 0, quotaExceeded: true };
   }

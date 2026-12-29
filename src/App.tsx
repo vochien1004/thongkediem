@@ -21,6 +21,9 @@ import {
   subscribeToStudents,
   saveStudentsToFirestore,
   clearAllStudentsFromFirestore,
+  deleteStudentsByScopeFromFirestore,
+  isRecordInDeleteScope,
+  DeleteScopeCriteria,
   loadSystemConfigFromFirestore,
   saveSystemConfigToFirestore,
   fetchStudentsFromFirestoreOnce,
@@ -385,6 +388,18 @@ export default function App() {
     }
   };
 
+  // Xóa bản ghi điểm theo đúng phạm vi Đợt kiểm tra / Học kỳ / Năm học trên Firestore và trên chương trình
+  const handleDeleteRecordsByPeriod = async (
+    criteria: DeleteScopeCriteria,
+    onProgress?: (current: number, total: number) => void
+  ): Promise<{ success: boolean; count: number; quotaExceeded?: boolean }> => {
+    const res = await deleteStudentsByScopeFromFirestore(criteria, onProgress);
+    if (res.success) {
+      setStudents((prev) => prev.filter((s) => !isRecordInDeleteScope(s, criteria)));
+    }
+    return res;
+  };
+
   // Đăng xuất tài khoản
   const handleLogout = () => {
     logoutStoredUser();
@@ -520,6 +535,7 @@ export default function App() {
               config={config}
               onLoadSampleData={handleLoadSampleData}
               onDeleteAll={handleDeleteAllRecords}
+              onDeleteByPeriod={handleDeleteRecordsByPeriod}
               globalFilter={globalFilter}
               onFilterChange={setGlobalFilter}
               availableYears={availableAcademicYears}

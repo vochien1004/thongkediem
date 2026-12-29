@@ -18,22 +18,50 @@ export function normalizeExamPeriodFields(
   semester?: string,
   period?: string
 ): { semester: string; period: string } {
-  const sem = String(semester || 'HK1').trim();
-  let per = String(period || 'GKI').trim();
+  const semRaw = String(semester || 'HK1').trim();
+  const perRaw = String(period || 'GKI').trim();
+  const semLower = semRaw.toLowerCase();
+  const perLower = perRaw.toLowerCase();
 
-  if (sem === 'KS' || per === 'KS') {
+  if (
+    semRaw === 'KS' ||
+    perRaw === 'KS' ||
+    semLower.includes('ks') ||
+    perLower.includes('ks') ||
+    perLower.includes('khảo sát') ||
+    perLower.includes('khao sat')
+  ) {
     return { semester: 'KS', period: 'KS' };
   }
 
-  if (sem === 'HK2') {
-    if (per === 'GKI' || per === 'GKI-HK2' || per === 'GK1') {
-      per = 'GKII';
-    } else if (per === 'CKI' || per === 'CKI-HK2' || per === 'CK1') {
-      per = 'CKII';
-    }
+  // Các mã đợt đã chỉ rõ HK2
+  if (perRaw === 'GKII' || perRaw === 'GKI-HK2' || perRaw === 'GK2') {
+    return { semester: 'HK2', period: 'GKII' };
+  }
+  if (perRaw === 'CKII' || perRaw === 'CKI-HK2' || perRaw === 'CK2') {
+    return { semester: 'HK2', period: 'CKII' };
   }
 
-  return { semester: sem || 'HK1', period: per || 'GKI' };
+  // Các mã đợt thuộc HK2 dùng mã GKI/CKI cũ
+  if (semRaw === 'HK2') {
+    if (perRaw === 'GKI' || perRaw === 'GK1') {
+      return { semester: 'HK2', period: 'GKII' };
+    }
+    if (perRaw === 'CKI' || perRaw === 'CK1') {
+      return { semester: 'HK2', period: 'CKII' };
+    }
+    return { semester: 'HK2', period: perRaw || 'GKII' };
+  }
+
+  // Các mã đợt thuộc HK1
+  if (perRaw === 'GKI' || perRaw === 'GKI-HK1' || perRaw === 'GK1') {
+    return { semester: 'HK1', period: 'GKI' };
+  }
+  if (perRaw === 'CKI' || perRaw === 'CKI-HK1' || perRaw === 'CK1') {
+    return { semester: 'HK1', period: 'CKI' };
+  }
+
+  return { semester: semRaw || 'HK1', period: perRaw || 'GKI' };
 }
 
 /**
